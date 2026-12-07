@@ -69,7 +69,16 @@ func matchNeteaseSong(track State, songs []neteaseSong) int64 {
 				return strings.ContainsRune(" /、,，&", r)
 			}), "/")
 		}
-		if track.Artist != "" && normalize(track.Artist) != normalize(strings.Join(artists, "/")) {
+		reportedArtists := strings.Split(normalize(track.Artist), "/")
+		resultArtists := strings.Split(normalize(strings.Join(artists, "/")), "/")
+		artistsMatch := true
+		for _, artist := range reportedArtists {
+			if artist != "" && !slices.Contains(resultArtists, artist) {
+				artistsMatch = false
+				break
+			}
+		}
+		if !artistsMatch {
 			continue
 		}
 		delta := 0.0
