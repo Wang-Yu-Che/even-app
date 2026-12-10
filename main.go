@@ -74,9 +74,14 @@ func main() {
 	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
 		window.Hide()
 		event.Cancel()
+		setDockVisible(false)
 	})
-	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
+	showWindow := func() {
+		setDockVisible(true)
 		window.Show().Focus()
+	}
+	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
+		showWindow()
 	})
 
 	tray := app.SystemTray.New()
@@ -94,13 +99,14 @@ func main() {
 	}
 	menu.AddSeparator()
 	menu.Add("显示 Even Glasses").OnClick(func(*application.Context) {
-		window.Show().Focus()
+		showWindow()
 	})
 	menu.Add("退出 Even Glasses").OnClick(func(*application.Context) {
 		app.Quit()
 	})
 	tray.SetMenu(menu)
-	tray.OnClick(tray.ShowMenu)
+	tray.OnClick(showWindow)
+	tray.OnRightClick(tray.ShowMenu)
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go updateTrayPreview(service, tray, statusItem, previewItems)
