@@ -29,7 +29,11 @@ func init() {
 // and starts a goroutine that emits a time-based event every second. It subsequently runs the application and
 // logs any error that might occur.
 func main() {
+	if file := openDiagnosticLog(); file != nil {
+		defer file.Close()
+	}
 	service := NewEvenService()
+	keyboard := newTerminalKeyboard(service)
 
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
@@ -98,10 +102,17 @@ func main() {
 		previewItems[index] = menu.Add(" ").SetEnabled(false).SetHidden(true)
 	}
 	menu.AddSeparator()
+	var terminalItem, exitTerminalItem *application.MenuItem
+	if runtime.GOOS == "darwin" {
+		terminalItem = menu.Add("终端输入 · ⌃⇧T").OnClick(func(*application.Context) { keyboard.toggle() })
+		exitTerminalItem = menu.Add("关闭眼镜终端").SetHidden(true).OnClick(func(*application.Context) { keyboard.exit() })
+		menu.AddSeparator()
+	}
 	menu.Add("显示 Even Glasses").OnClick(func(*application.Context) {
 		showWindow()
 	})
 	menu.Add("退出 Even Glasses").OnClick(func(*application.Context) {
+		log.Print("[app] quit from tray")
 		app.Quit()
 	})
 	tray.SetMenu(menu)
@@ -109,9 +120,14 @@ func main() {
 	tray.OnRightClick(tray.ShowMenu)
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		go updateTrayPreview(service, tray, statusItem, previewItems)
+		go updateTrayPreview(service, tray, statusItem, previewItems, terminalItem, exitTerminalItem, keyboard)
+		if runtime.GOOS == "darwin" {
+			go keyboard.run(service.serviceContext)
+			go func() { _ = startKeyboardTap(false) }()
+		}
 	})
 
+	app.OnShutdown(func() { setKeyboardCaptured(false); log.Print("[app] shutdown") })
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()
 
@@ -121,12 +137,26 @@ func main() {
 	}
 }
 
-func updateTrayPreview(service *EvenService, tray *application.SystemTray, statusItem *application.MenuItem, previewItems []*application.MenuItem) {
-	ticker := time.NewTicker(time.Second)
+func updateTrayPreview(service *EvenService, tray *application.SystemTray, statusItem *application.MenuItem, previewItems []*application.MenuItem, terminalItem, exitTerminalItem *application.MenuItem, keyboard *terminalKeyboard) {
+	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		status := service.CodexStatus()
 		label, heading, rows := trayPreview(status)
+		if terminalItem != nil {
+			exitTerminalItem.SetHidden(keyboardCaptured() || !service.TerminalActive())
+			if keyboardCaptured() {
+				label, heading, rows = " ⌨", "终端键盘已接管 · Esc 退出", nil
+				terminalItem.SetLabel("退出终端输入 · Esc")
+				tray.SetTooltip("Even Glasses · 键盘正在输入终端")
+			} else {
+				terminalItem.SetLabel("终端输入 · ⌃⇧T")
+				tray.SetTooltip("Even Glasses · 眼镜显示")
+				if message := keyboard.status(); message != "" {
+					heading = message
+				}
+			}
+		}
 		tray.SetLabel(label)
 		statusItem.SetLabel(heading)
 		for index, item := range previewItems {

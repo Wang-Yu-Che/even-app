@@ -67,9 +67,18 @@ func (r *Registry) Start(ctx context.Context) error {
 	return nil
 }
 
-// Dispatch stops at the first app that claims an event. This keeps one active
-// glasses page from accidentally reacting to another app's input.
+// Dispatch broadcasts menu selection so the previous app can stop, then
+// routes other events to the first app that claims them.
 func (r *Registry) Dispatch(event protocol.EvenHubEvent) bool {
+	if event.Kind == protocol.EvenHubEventMenu {
+		handled := false
+		for _, app := range r.apps {
+			if app.HandleEvent(event) {
+				handled = true
+			}
+		}
+		return handled
+	}
 	for _, app := range r.apps {
 		if app.HandleEvent(event) {
 			return true

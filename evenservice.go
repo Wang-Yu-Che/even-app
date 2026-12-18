@@ -21,6 +21,7 @@ import (
 	"even-glasses/miniapps"
 	gameapp "even-glasses/miniapps/game"
 	mediaapp "even-glasses/miniapps/media"
+	terminalapp "even-glasses/miniapps/terminal"
 
 	"github.com/Wang-Yu-Che/even-g2-go/ble"
 	"github.com/Wang-Yu-Che/even-g2-go/g2"
@@ -130,6 +131,10 @@ type EvenService struct {
 	hiddenMiniApps       map[string]bool
 	miniAppOrder         []string
 	mediaApp             *mediaapp.App
+	terminalApp          *terminalapp.App
+	terminalText         string
+	terminalLayers       []protocol.EvenHubText
+	terminalNeedsRebuild bool
 	mediaText            string
 	imuActive            bool
 	imuSamples           []IMUSample
@@ -669,6 +674,9 @@ func (s *EvenService) startEventSubscriptionLocked(client *g2.Client) {
 			current := s.client == client
 			s.mu.Unlock()
 			if current && ctx.Err() == nil {
+				if s.terminalApp != nil && event.Kind == protocol.EvenHubEventMenu && event.PackageName != terminalapp.PackageName {
+					s.terminalApp.Cancel()
+				}
 				if s.mediaApp != nil && event.Kind == protocol.EvenHubEventMenu && event.PackageName != mediaapp.PackageName {
 					s.mediaApp.Cancel()
 				}
@@ -687,6 +695,9 @@ func (s *EvenService) startEventSubscriptionLocked(client *g2.Client) {
 				s.clientStatus = status
 				if !status.Ready {
 					s.imuActive = false
+				}
+				if !status.Ready && s.terminalApp != nil {
+					s.terminalApp.Cancel()
 				}
 				if !status.Ready && s.mediaApp != nil {
 					s.mediaApp.Cancel()
@@ -887,6 +898,9 @@ func (s *EvenService) ClearDashboardSchedule(experimental bool) error {
 }
 
 func (s *EvenService) stopSubscriptionsLocked() {
+	if s.terminalApp != nil {
+		s.terminalApp.Cancel()
+	}
 	s.imuActive = false
 	if s.mediaApp != nil {
 		s.mediaApp.Cancel()
@@ -970,23 +984,41 @@ func (s *EvenService) ShowImage(encoded string) error {
 
 // ClearDisplay closes the active native page without switching to teleprompter mode.
 func (s *EvenService) ClearDisplay() error {
-	return s.withClient(func(client *g2.Client) error {
-		if s.mediaApp != nil {
-			s.mediaApp.Cancel()
-		}
-		s.displayGeneration++
-		s.cancelDisplayTimerLocked()
-		s.stopLoadingLocked()
-		if err := client.ShutdownNative(context.Background()); err != nil {
-			return err
-		}
-		s.agentPageActive = false
-		s.agentIconState = ""
-		s.monitor.ClearRows()
-		s.simulator.setPage(" ", blankAgentPageStyle(), nil)
-		s.flushPendingNotificationsLocked()
+	return s.withClient(s.clearDisplayLocked)
+}
+
+func (s *EvenService) clearDisplayLocked(client *g2.Client) error {
+	if s.terminalApp != nil {
+		s.terminalApp.Cancel()
+	}
+	if s.mediaApp != nil {
+		s.mediaApp.Cancel()
+	}
+	s.displayGeneration++
+	s.cancelDisplayTimerLocked()
+	s.stopLoadingLocked()
+	if err := client.ShutdownNative(context.Background()); err != nil {
+		return err
+	}
+	s.agentPageActive = false
+	s.agentIconState = ""
+	s.monitor.ClearRows()
+	s.simulator.setPage(" ", blankAgentPageStyle(), nil)
+	s.flushPendingNotificationsLocked()
+	return nil
+}
+
+func (s *EvenService) closeTerminalFromDesktop() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.terminalApp == nil || !s.terminalApp.Active() {
 		return nil
-	})
+	}
+	if s.client == nil || !s.client.Status().Ready {
+		s.terminalApp.Cancel()
+		return nil
+	}
+	return s.clearDisplayLocked(s.client)
 }
 
 func (s *EvenService) ShowList(rows []string) error {
@@ -1006,6 +1038,9 @@ func (s *EvenService) ShowList(rows []string) error {
 
 func (s *EvenService) withDisplayClient(operation func(*g2.Client) error) error {
 	return s.withClient(func(client *g2.Client) error {
+		if s.terminalApp != nil {
+			s.terminalApp.Cancel()
+		}
 		if s.mediaApp != nil {
 			s.mediaApp.Cancel()
 		}

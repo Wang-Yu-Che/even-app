@@ -6,6 +6,7 @@ import {
 
 type PageStyle = { X: number; Y: number; Width: number; Height: number; BorderWidth: number; BorderColor: number; BorderRadius: number; PaddingLength: number; ListItemWidth: number }
 
+type TextLayer = { ID: number; Name: string; Content: string; TextColor?: number; Geometry: { X: number; Y: number; Width: number; Height: number } }
 type Page = {
   list?: { items: string[]; itemWidth: number; selectBorder: boolean }
   info?: { text: string; style: PageStyle }
@@ -13,7 +14,8 @@ type Page = {
   style: PageStyle
   icon: { ID: number; Name: string; X: number; Y: number; Width: number; Height: number; BMP: string } | null
   divider?: { ID: number; Name: string; X: number; Y: number; Width: number; Height: number; BMP: string }
-  clock?: { ID: number; Name: string; Content: string; Geometry: { X: number; Y: number; Width: number; Height: number } }[]
+  clock?: TextLayer[]
+  textLayers?: TextLayer[]
 }
 
 async function main() {
@@ -50,14 +52,14 @@ async function main() {
         borderRadius: page.info.style.BorderRadius, paddingLength: page.info.style.PaddingLength,
         content: page.info.text,
       }) : null
-      const clock = page.clock ?? []
-      const clockObjects = clock.map(({ ID, Name, Content, Geometry }) => new TextContainerProperty({
+      const clock = [...(page.clock ?? []), ...(page.textLayers ?? [])]
+      const clockObjects = clock.map(({ ID, Name, Content, Geometry, TextColor }) => new TextContainerProperty({
         containerID: ID, containerName: Name, isEventCapture: 0,
         xPosition: Geometry.X, yPosition: Geometry.Y, width: Geometry.Width, height: Geometry.Height,
-        content: Content,
+        content: Content, textColor: TextColor,
       }))
       const images = [dividerImage, image].filter((value): value is ImageContainerProperty => value !== null)
-      const layout = JSON.stringify([style, image, dividerImage, page.list, page.info, clock.map(({ ID, Name, Geometry }) => [ID, Name, Geometry])])
+      const layout = JSON.stringify([style, image, dividerImage, page.list, page.info, clock.map(({ ID, Name, Geometry, TextColor }) => [ID, Name, Geometry, TextColor])])
       const containers = page.list ? {
         containerTotalNum: 1 + (info ? 1 : 0) + (image ? 1 : 0) + (dividerImage ? 1 : 0),
         listObject: [new ListContainerProperty({

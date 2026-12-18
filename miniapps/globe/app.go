@@ -41,9 +41,13 @@ func (a *App) Start(ctx context.Context) error {
 	return nil
 }
 func (a *App) HandleEvent(event protocol.EvenHubEvent) bool {
-	if event.Kind == protocol.EvenHubEventMenu && event.PackageName == PackageName {
-		a.launch()
-		return true
+	if event.Kind == protocol.EvenHubEventMenu {
+		if event.PackageName == PackageName {
+			a.launch()
+			return true
+		}
+		a.cancelSession()
+		return false
 	}
 	a.mu.Lock()
 	active := a.cancel != nil

@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { EvenService } from "../bindings/even-glasses";
 import { GameDemo } from "./GameDemo";
+import { TerminalInput } from "./TerminalInput";
 import { IMUDiagnosticsPanel } from "./IMUDiagnosticsPanel";
 import type {
   CodexStatus,
@@ -166,6 +167,8 @@ type PreviewStyle = {
 
 type PreviewBitmap = { X: number; Y: number; Width: number; Height: number; BMP: string };
 
+type PreviewTextLayer = { Content: string; TextColor?: number; Geometry: { X: number; Y: number; Width: number; Height: number } };
+
 type PreviewPage = {
   list?: { items: string[]; itemWidth: number; selectBorder: boolean };
   info?: { text: string; style: PreviewStyle };
@@ -174,7 +177,9 @@ type PreviewPage = {
   icon: PreviewBitmap | null;
   divider?: PreviewBitmap;
   overlays?: PreviewBitmap[];
-  clock?: { Content: string; Geometry: { X: number; Y: number } }[];
+  clock?: PreviewTextLayer[];
+ textLayers?: PreviewTextLayer[];
+ terminal?: boolean;
 };
 
 const previewColour = (level: number) =>
@@ -185,11 +190,14 @@ function drawLensText(
   text: string,
   x: number,
   y: number,
+  kerned = false,
 ) {
   let cursor = x;
-  for (const character of text) {
+  const characters = Array.from(text);
+  for (const [index, character] of characters.entries()) {
     context.fillText(character, cursor, y);
-    cursor += getTextWidth(character);
+    const next = characters[index + 1];
+    cursor += kerned && next ? getTextWidth(character + next) - getTextWidth(next) : getTextWidth(character);
   }
 }
 
@@ -296,6 +304,7 @@ async function drawPreview(canvas: HTMLCanvasElement, page: PreviewPage) {
         line,
         style.X + inset,
         style.Y + inset + index * 27,
+        page.terminal,
       );
     });
     context.restore();
@@ -340,8 +349,14 @@ async function drawPreview(canvas: HTMLCanvasElement, page: PreviewPage) {
   context.fillStyle = previewColour(15);
   context.font = '20px "PingFang SC", "SF Pro Text", sans-serif';
   context.textBaseline = "top";
-  for (const { Content, Geometry } of page.clock ?? []) {
-    drawLensText(context, Content, Geometry.X, Geometry.Y);
+  for (const { Content, Geometry, TextColor } of [...(page.clock ?? []), ...(page.textLayers ?? [])]) {
+    context.save();
+    context.beginPath();
+    context.rect(Geometry.X, Geometry.Y, Geometry.Width, Geometry.Height);
+    context.clip();
+    context.fillStyle = previewColour(TextColor === undefined ? 15 : TextColor * 15 / 4);
+    Content.split("\n").forEach((line, index) => drawLensText(context, line, Geometry.X, Geometry.Y + index * 27, page.terminal));
+    context.restore();
   }
 }
 
@@ -1720,6 +1735,7 @@ function App() {
                   sweeping={status.connected && sweeping}
                 />
                 <p className="preview-caption">实时预览 · 实际效果以眼镜为准</p>
+                <TerminalInput />
               </aside>
             </div>
           </div>

@@ -3,8 +3,11 @@ package main
 import (
 	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Wang-Yu-Che/even-g2-go/protocol"
 )
 
 // Native text uses the firmware's proportional font and 27px line height.
@@ -882,4 +885,146 @@ func paginateList(rows, keys []string, offset int) ([]string, []string) {
 		pageKeys = append(pageKeys, "next")
 	}
 	return pageRows, pageKeys
+}
+
+// Match common local (Powerlevel10k/Starship) and SSH shell prompts. Only
+// remove the identity from prompt-shaped lines; command text is kept verbatim.
+var terminalLocalPrompt = regexp.MustCompile(`^[\p{Co} \t]*[[:alnum:]_.-]+@[[:alnum:]_.-]+[ \t]+[\p{Co} \t]*(.+?)[ \t]+([❯➜>%$#])([ \t].*|$)`)
+var terminalSSHPrompt = regexp.MustCompile(`^[[:alnum:]_.-]+@[[:alnum:]_.-]+:([^#$]+)([#$])([ \t].*|$)`)
+
+func compactTerminalPrompt(line string) string {
+	match := terminalLocalPrompt.FindStringSubmatch(line)
+	if match == nil {
+		match = terminalSSHPrompt.FindStringSubmatch(line)
+	}
+	if match == nil {
+		return line
+	}
+	marker := match[2]
+	if marker == "❯" || marker == "➜" {
+		marker = ">"
+	}
+	return strings.TrimSpace(match[1]) + " " + marker + match[3]
+}
+
+// Keep the newest visible rows, wrapping by native glyph advance rather than
+// terminal column count. Suggestions use separate dim native text containers.
+func terminalPageText(frame, suggestion string) (string, []protocol.EvenHubText) {
+	const budget = terminalPageWidth - 2*terminalPageInset
+	lines := strings.Split(frame, "\n")
+	header := ""
+	if len(lines) > 1 && strings.HasPrefix(lines[0], "[") && strings.HasSuffix(lines[0], "]") {
+		header = truncateUnits("Terminal  ·  "+strings.Trim(lines[0], "[]"), budget)
+		lines = lines[1:]
+	}
+	type terminalRow struct {
+		text, dim string
+	}
+	var rows []terminalRow
+	for index, original := range lines {
+		line := compactTerminalPrompt(original)
+		pending := ""
+		if index == len(lines)-1 && suggestion != "" && strings.HasSuffix(line, suggestion) {
+			pending = suggestion
+			line = strings.TrimSuffix(line, suggestion)
+		}
+		var row, dim strings.Builder
+		width := 0
+		var previous rune
+		flush := func() {
+			rows = append(rows, terminalRow{text: row.String(), dim: dim.String()})
+			row.Reset()
+			dim.Reset()
+			width = 0
+			previous = 0
+		}
+		for _, r := range line {
+			if r == '\t' {
+				r = ' '
+			}
+			advance := terminalAdvance(r, 0)
+			if previous != 0 {
+				advance += terminalAdvance(previous, r) - terminalAdvance(previous, 0)
+			}
+			if width+advance > budget {
+				flush()
+				advance = terminalAdvance(r, 0)
+			}
+			row.WriteRune(r)
+			width += advance
+			previous = r
+		}
+		// At most two hint rows keep long history suggestions from displacing
+		// the actual command and its recent output.
+		hintRows := 0
+		for _, r := range pending {
+			if r == '\t' {
+				r = ' '
+			}
+			advance := terminalAdvance(r, 0)
+			if previous != 0 {
+				advance += terminalAdvance(previous, r) - terminalAdvance(previous, 0)
+			}
+			if width+advance > budget {
+				if dim.Len() > 0 {
+					hintRows++
+				}
+				flush()
+				advance = terminalAdvance(r, 0)
+				if hintRows >= 2 {
+					break
+				}
+			}
+			dim.WriteRune(r)
+			width += advance
+			previous = r
+		}
+		if row.Len() > 0 || dim.Len() > 0 || line == "" {
+			flush()
+		}
+	}
+	maxRows := 10
+	if header != "" {
+		maxRows--
+	}
+	if len(rows) > maxRows {
+		rows = rows[len(rows)-maxRows:]
+	}
+	if header != "" {
+		rows = append([]terminalRow{{text: header}}, rows...)
+	}
+	// Rebuild text content is limited to 999 UTF-8 bytes by the native SDK.
+	// Drop the oldest body rows so the latest input and header remain visible.
+	bytes := 0
+	for _, row := range rows {
+		bytes += len(row.text) + 1
+	}
+	oldest := 0
+	if header != "" {
+		oldest = 1
+	}
+	for bytes > 1000 && len(rows) > oldest+1 {
+		bytes -= len(rows[oldest].text) + 1
+		rows = append(rows[:oldest], rows[oldest+1:]...)
+	}
+	textRows := make([]string, 0, len(rows))
+	var layers []protocol.EvenHubText
+	color := 1
+	for index, row := range rows {
+		textRows = append(textRows, row.text)
+		if row.dim == "" {
+			continue
+		}
+		x := terminalPageInset + terminalJoinWidth(row.text, row.dim)
+		layers = append(layers, protocol.EvenHubText{
+			ID: len(layers) + 2, Name: fmt.Sprintf("term-hint-%d", len(layers)+1),
+			Content: row.dim, TextColor: &color,
+			Geometry: protocol.EvenHubGeometry{X: x, Y: terminalPageInset + index*27, Width: terminalPageWidth - terminalPageInset - x, Height: 27},
+		})
+	}
+	text := strings.Join(textRows, "\n")
+	if text == "" {
+		text = " "
+	}
+	return text, layers
 }

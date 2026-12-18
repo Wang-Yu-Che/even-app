@@ -184,3 +184,24 @@ export function Status(): $CancellablePromise<$models.DeviceStatus> {
 export function StopMicrophone(): $CancellablePromise<void> {
     return $Call.ByID(2172515725);
 }
+
+/**
+ * TerminalActive is true only while the mirror is open on the glasses.
+ */
+export function TerminalActive(): $CancellablePromise<boolean> {
+    return $Call.ByID(792384271);
+}
+
+/**
+ * TerminalGlobalCaptured reports whether keyboard input is routed globally.
+ */
+export function TerminalGlobalCaptured(): $CancellablePromise<boolean> {
+    return $Call.ByID(2172852280);
+}
+
+/**
+ * TerminalInput forwards explicit desktop input to the claimed Termius tab.
+ */
+export function TerminalInput(op: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(199722459, op, value);
+}
