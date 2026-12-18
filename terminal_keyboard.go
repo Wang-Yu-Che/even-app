@@ -153,7 +153,11 @@ func (k *terminalKeyboard) run(ctx context.Context) {
 				continue
 			}
 			k.setMessage("")
-			setKeyboardCaptured(true)
+			if !beginKeyboardCapture() {
+				k.setMessage("无法获取原生输入焦点")
+				release()
+				continue
+			}
 			if !session.Active() {
 				release()
 			}

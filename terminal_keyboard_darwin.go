@@ -3,69 +3,27 @@
 package main
 
 /*
-#cgo CFLAGS: -x objective-c -std=gnu11
-#cgo LDFLAGS: -framework ApplicationServices -framework CoreFoundation
+#cgo CFLAGS: -x objective-c -std=gnu11 -fobjc-arc
+#cgo LDFLAGS: -framework ApplicationServices -framework CoreFoundation -framework Cocoa
 #include <ApplicationServices/ApplicationServices.h>
-#include <stdatomic.h>
 #include <stdbool.h>
 
 extern void goTerminalKeyboardEvent(int kind, char *value);
 
-static _Atomic(bool) captured = false;
+extern bool terminalKeyboardCaptured(void);
+extern bool terminalKeyboardPanelReady(void);
+extern bool terminalKeyboardComposing(void);
+extern bool terminalBeginKeyboardCapture(void);
+extern void terminalEndKeyboardCapture(void);
+extern void terminalTrackFrontmostApplication(void);
+
 static CFMachPortRef keyTap = NULL;
 static CFRunLoopSourceRef keySource = NULL;
 static bool suppressed[128];
 
-static bool keyboardCaptured(void) {
-    return atomic_load(&captured);
-}
-
-static void setKeyboardCapture(bool value) {
-    atomic_store(&captured, value);
-}
-
-static const char *specialKey(CGKeyCode key, CGEventFlags flags) {
-    if (flags & kCGEventFlagMaskControl) {
-        switch (key) {
-            case 0: return "ctrl-a";
-            case 11: return "ctrl-b";
-            case 8: return "ctrl-c";
-            case 2: return "ctrl-d";
-            case 14: return "ctrl-e";
-            case 3: return "ctrl-f";
-            case 4: return "ctrl-h";
-            case 40: return "ctrl-k";
-            case 32: return "ctrl-u";
-            case 37: return "ctrl-l";
-            case 45: return "ctrl-n";
-            case 35: return "ctrl-p";
-            case 17: return "ctrl-t";
-            case 13: return "ctrl-w";
-            case 6: return "ctrl-z";
-            case 15: return "ctrl-r";
-            default: return NULL;
-        }
-    }
-    switch (key) {
-        case 36: case 76: return "enter";
-        case 48: return "tab";
-        case 51: return "backspace";
-        case 117: return "delete";
-        case 115: return "home";
-        case 119: return "end";
-        case 116: return "pageup";
-        case 121: return "pagedown";
-        case 123: return "left";
-        case 124: return "right";
-        case 125: return "down";
-        case 126: return "up";
-        default: return NULL;
-    }
-}
-
 static CGEventRef onKeyboardEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
-        setKeyboardCapture(false);
+        terminalEndKeyboardCapture();
         goTerminalKeyboardEvent(0, NULL);
         if (keyTap) CGEventTapEnable(keyTap, true);
         return event;
@@ -87,38 +45,34 @@ static CGEventRef onKeyboardEvent(CGEventTapProxy proxy, CGEventType type, CGEve
     if (key == 17 && modifiers == (kCGEventFlagMaskControl | kCGEventFlagMaskShift)) {
         if (key < 128) suppressed[key] = true;
         if (!repeat) {
-            bool wasCaptured = atomic_exchange(&captured, false);
+            bool wasCaptured = terminalKeyboardCaptured();
+            if (wasCaptured) terminalEndKeyboardCapture();
             goTerminalKeyboardEvent(wasCaptured ? 4 : 1, NULL);
         }
         return NULL;
     }
-    if (!keyboardCaptured()) return event;
-    if (key < 128) suppressed[key] = true;
-    // Escape must always restore normal keyboard input immediately.
-    if (key == 53) {
-        setKeyboardCapture(false);
+    if (!terminalKeyboardCaptured()) return event;
+    // The focused native text view receives real key events, allowing the
+    // system input method to compose and commit Chinese text. Only the
+    // global shortcut and emergency Escape remain intercepted here.
+    if (key == 53 && !terminalKeyboardComposing()) {
+        if (key < 128) suppressed[key] = true;
+        terminalEndKeyboardCapture();
         goTerminalKeyboardEvent(4, NULL);
         return NULL;
     }
-    const char *special = specialKey(key, flags);
-    if (special) {
-        goTerminalKeyboardEvent(2, (char *)special);
+    // Preserve terminal capture for application shortcuts like Cmd+Q/W,
+    // while allowing paste, system input-source switching and app switching.
+    if ((flags & kCGEventFlagMaskCommand) && key != 9 && key != 49 && key != 48 && key != 53) {
+        if (key < 128) suppressed[key] = true;
         return NULL;
     }
-    if (!(flags & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl))) {
-        UniChar chars[64];
-        UniCharCount count = 0;
-        CGEventKeyboardGetUnicodeString(event, 64, &count, chars);
-        if (count > 0) {
-            CFStringRef string = CFStringCreateWithCharacters(NULL, chars, count);
-            char utf8[256];
-            if (string && CFStringGetCString(string, utf8, sizeof(utf8), kCFStringEncodingUTF8)) {
-                goTerminalKeyboardEvent(3, utf8);
-            }
-            if (string) CFRelease(string);
-        }
+    // Do not leak keys to the previous application during panel activation.
+    if (!terminalKeyboardPanelReady()) {
+        if (key < 128) suppressed[key] = true;
+        return NULL;
     }
-    return NULL;
+    return event;
 }
 
 static bool accessibilityTrusted(bool prompt) {
@@ -149,7 +103,7 @@ static bool createKeyboardTap(void) {
 
 static void runKeyboardTap(void) {
     CFRunLoopRun();
-    setKeyboardCapture(false);
+    terminalEndKeyboardCapture();
     CFRunLoopRemoveSource(CFRunLoopGetCurrent(), keySource, kCFRunLoopCommonModes);
     CFRelease(keySource);
     CFRelease(keyTap);
@@ -169,6 +123,7 @@ var keyboardTapMu sync.Mutex
 var keyboardTapRunning bool
 
 func startKeyboardTap(prompt bool) error {
+	C.terminalTrackFrontmostApplication()
 	keyboardTapMu.Lock()
 	defer keyboardTapMu.Unlock()
 	if keyboardTapRunning {
@@ -197,8 +152,15 @@ func startKeyboardTap(prompt bool) error {
 	return nil
 }
 
-func setKeyboardCaptured(value bool) { C.setKeyboardCapture(C.bool(value)) }
-func keyboardCaptured() bool         { return bool(C.keyboardCaptured()) }
+func beginKeyboardCapture() bool { return bool(C.terminalBeginKeyboardCapture()) }
+func setKeyboardCaptured(value bool) {
+	if value {
+		_ = beginKeyboardCapture()
+	} else {
+		C.terminalEndKeyboardCapture()
+	}
+}
+func keyboardCaptured() bool { return bool(C.terminalKeyboardCaptured()) }
 
 //export goTerminalKeyboardEvent
 func goTerminalKeyboardEvent(kind C.int, value *C.char) {
@@ -217,5 +179,8 @@ func goTerminalKeyboardEvent(kind C.int, value *C.char) {
 		k.submit(terminalKey{op: "text", value: C.GoString(value)})
 	case 4:
 		k.exit()
+	case 5:
+		k.setMessage("无法获取原生输入焦点")
+		k.stop()
 	}
 }
