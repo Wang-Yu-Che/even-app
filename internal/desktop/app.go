@@ -1,3 +1,5 @@
+//go:build !mygo
+
 package desktop
 
 import (
@@ -5,14 +7,11 @@ import (
 	"io/fs"
 	"log"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
-
-var assets fs.FS
 
 func Run(frontend fs.FS, systrayGlassesTemplate []byte) {
 	assets = frontend
@@ -155,28 +154,4 @@ func updateTrayPreview(service *EvenService, tray *application.SystemTray, statu
 		}
 		<-ticker.C
 	}
-}
-
-func trayPreview(status CodexStatus) (label, heading string, rows []string) {
-	if len(status.Rows) == 0 {
-		return "", "眼镜当前无显示", nil
-	}
-
-	stateLabel := map[string]string{
-		"thinking":    "AI",
-		"tool":        "RUN",
-		"needs_input": "INPUT",
-		"permission":  "INPUT",
-		"paused":      "PAUSE",
-		"done":        "DONE",
-		"error":       "ERROR",
-		"failed":      "ERROR",
-	}[status.State]
-	if stateLabel == "" {
-		stateLabel = strings.ToUpper(status.State)
-	}
-	if stateLabel != "" {
-		label = " " + stateLabel
-	}
-	return label, "眼镜当前显示", append([]string(nil), status.Rows...)
 }

@@ -1,3 +1,5 @@
+//go:build !mygo
+
 package main
 
 import (

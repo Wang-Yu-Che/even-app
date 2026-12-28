@@ -19,6 +19,8 @@ import (
 	"github.com/Wang-Yu-Che/even-g2-go/protocol"
 )
 
+var assets fs.FS
+
 // simulatorPage is the page model shared by the glasses writer and the
 // embedded preview. It contains the exact text, geometry and BMP bytes sent to
 // G2, so the desktop does not need a second native simulator process.

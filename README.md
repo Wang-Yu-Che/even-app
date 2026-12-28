@@ -1,11 +1,22 @@
 # even-app
 
+## MyGo 原生桌面版（macOS 13+）
+
+在项目根目录运行 `./scripts/build-mygo.sh`，然后打开 `bin/Even Glasses MyGo.app`。
+也可以用 `go run -tags mygo .` 调试，或用 `go test -tags mygo ./...` 运行测试。
+需要 Go 1.27.3 和本项目的相邻 SDK 目录。原生窗口使用 MyGo 的 Go 控件和画布，
+无需启动 Vite。默认构建仍可运行原来的 Wails 版本。
+
+开发者工具中的官方模拟器是独立程序。打包脚本在本机已有模拟器和 SDK 桥接资源时
+将它们一起打包，只有点击“打开原生模拟器”才会启动。右侧预览可独立运行。
+
 ## 项目结构
 
 以下列出主要源码目录和常用入口，省略依赖和构建产物。
 
 ```text
 even-app/
+├── main_mygo.go                # MyGo 原生窗口入口（-tags mygo）
 ├── main.go                     # 嵌入前端和托盘资源，启动桌面应用
 ├── go.mod                      # Go 模块与依赖
 ├── Taskfile.yml                # Wails 开发、构建和打包任务入口
@@ -19,6 +30,7 @@ even-app/
 │   │   └── simulator.ts        # Canvas 眼镜预览
 │   └── bindings/               # Wails 自动生成的 Go 服务绑定
 ├── internal/desktop/
+│   ├── native_*_mygo.go        # 原生页面、眼镜预览、传感器曲线和托盘
 │   ├── app.go                  # Wails 窗口、托盘和服务注册
 │   ├── evenservice.go          # 眼镜连接、容器布局和显示推送
 │   ├── miniapp_setup.go        # 注册 Miniapp，接入桌面服务
