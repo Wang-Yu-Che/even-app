@@ -34,3 +34,10 @@ go.work.sum
 .idea/
 .workbuddy/
 # .vscode/
+
+# Wails build outputs and Task cache
+/bin/
+/.task/
+
+# macOS Finder metadata
+.DS_Store
