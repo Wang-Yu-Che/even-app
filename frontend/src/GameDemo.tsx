@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { EvenService } from "../bindings/even-glasses";
+import { EvenService } from "../bindings/even-glasses/internal/desktop";
 import { Button } from "./desktop-ui";
 
 export function GameDemo() {

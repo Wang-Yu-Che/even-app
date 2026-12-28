@@ -13,7 +13,7 @@
     "@evenrealities/even_hub_sdk": "^0.0.15",
     "@evenrealities/pretext": "^0.1.4",
     "@radix-ui/themes": "^3.3.0",
-    "@wailsio/runtime": "latest",
+    "@wailsio/runtime": "3.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.66.0",

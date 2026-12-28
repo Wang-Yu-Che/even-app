@@ -30,7 +30,7 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
-import { EvenService } from "../bindings/even-glasses";
+import { EvenService } from "../bindings/even-glasses/internal/desktop";
 import { GameDemo } from "./GameDemo";
 import { TerminalInput } from "./TerminalInput";
 import { IMUDiagnosticsPanel } from "./IMUDiagnosticsPanel";
@@ -39,7 +39,7 @@ import type {
   DashboardScheduleItem,
   DeviceCandidate,
   DeviceStatus,
-} from "../bindings/even-glasses";
+} from "../bindings/even-glasses/internal/desktop";
 
 const initialStatus: DeviceStatus = {
   connected: false,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { EvenService, type IMUDiagnostics } from "../bindings/even-glasses";
+import { EvenService, type IMUDiagnostics } from "../bindings/even-glasses/internal/desktop";
 import { Button } from "./desktop-ui";
 
 const axes = [

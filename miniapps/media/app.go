@@ -257,9 +257,13 @@ func (a *App) run(ctx context.Context, input <-chan int) {
 	}()
 
 	initial := true
-	firstFrame := time.NewTimer(300 * time.Millisecond)
-	defer firstFrame.Stop()
-	firstFrameDeadline := firstFrame.C
+	// MediaRemote may deliver artwork after metadata. Bound the wait to the
+	// first playable frame, even if more metadata arrives during the wait.
+	var artworkDeadline <-chan time.Time
+	artworkTimedOut := false
+	// MediaRemote can briefly report an empty player during startup or track changes.
+	const emptyGrace = 1500 * time.Millisecond
+	emptyDeadline := time.After(emptyGrace)
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	redrawPending := false
@@ -273,10 +277,15 @@ func (a *App) run(ctx context.Context, input <-chan int) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-firstFrameDeadline:
-			firstFrameDeadline = nil
+		case <-artworkDeadline:
+			artworkDeadline = nil
+			artworkTimedOut = true
+		case <-emptyDeadline:
+			emptyDeadline = nil
+			message = ""
 		case err := <-streamDone:
 			report(err)
+			emptyDeadline = nil
 			streamDone = nil
 			state = State{}
 			hasMedia.Store(false)
@@ -288,6 +297,11 @@ func (a *App) run(ctx context.Context, input <-chan int) {
 				lyricsStatus = "暂无同步歌词"
 			}
 		case next := <-states:
+			if next.HasMedia() {
+				emptyDeadline = nil
+			} else if state.HasMedia() {
+				emptyDeadline = time.After(emptyGrace)
+			}
 			if next.Title != state.Title || next.Artist != state.Artist || next.ProcessIdentifier != state.ProcessIdentifier ||
 				next.BundleIdentifier != state.BundleIdentifier || next.Album != state.Album {
 				cancelLyrics()
@@ -318,6 +332,16 @@ func (a *App) run(ctx context.Context, input <-chan int) {
 			}
 
 		}
+		if emptyDeadline != nil {
+			continue
+		}
+		if initial && state.HasMedia() && state.ArtworkData == "" && !artworkTimedOut {
+			if artworkDeadline == nil {
+				artworkDeadline = time.After(500 * time.Millisecond)
+			}
+			continue
+		}
+		artworkDeadline = nil
 		view = state
 		view.ElapsedTime = state.Position(time.Now())
 		view.Lyrics = lyricsAt(lines, view.ElapsedTime)
@@ -328,8 +352,6 @@ func (a *App) run(ctx context.Context, input <-chan int) {
 		}
 		err := a.hooks.Display(ctx, view, message, initial)
 		if initial {
-			firstFrame.Stop()
-			firstFrameDeadline = nil
 			initial = false
 		}
 		redrawPending = errors.Is(err, ErrDisplayDeferred)

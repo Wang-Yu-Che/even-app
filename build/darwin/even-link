@@ -1,0 +1,14 @@
+#!/bin/bash
+# Go adds -lobjc once per package with .m files. Keep the first occurrence.
+args=()
+seen_objc=false
+for arg in "$@"; do
+    if [[ "$arg" == -lobjc ]]; then
+        if [[ "$seen_objc" == true ]]; then
+            continue
+        fi
+        seen_objc=true
+    fi
+    args+=("$arg")
+done
+exec clang "${args[@]}"

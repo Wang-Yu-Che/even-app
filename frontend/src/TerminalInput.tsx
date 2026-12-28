@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, CornerDownLeft, Delete } from "lucide-react";
-import { EvenService } from "../bindings/even-glasses";
+import { EvenService } from "../bindings/even-glasses/internal/desktop";
 import { TextArea } from "@radix-ui/themes";
 import { Button, Toggle } from "./desktop-ui";
 
